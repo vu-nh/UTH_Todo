@@ -2,6 +2,7 @@ package com.example.uth_todo.ui.components.home
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -23,13 +24,15 @@ fun CategoryCard(
     iconPainter: Painter,
     backgroundColor: Color,
     iconBackgroundColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(backgroundColor)
+            .clickable { onClick() }
             .padding(14.dp)
     ) {
         // Khung chứa Icon hình ảnh
@@ -43,7 +46,7 @@ fun CategoryCard(
             Image(
                 painter = iconPainter,
                 contentDescription = categoryName,
-                modifier = Modifier.size(20.dp) // Kích thước icon bên trong
+                modifier = Modifier.size(20.dp)
             )
         }
 

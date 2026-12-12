@@ -17,9 +17,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.uth_todo.data.Task
-import com.example.uth_todo.data.lifeCategory
-import com.example.uth_todo.data.studyCategory
+import com.example.uth_todo.data.model.Task
+import com.example.uth_todo.data.model.lifeCategory
+import com.example.uth_todo.data.model.studyCategory
 import com.example.uth_todo.ui.theme.BeVietnamProFontFamily
 
 @Composable

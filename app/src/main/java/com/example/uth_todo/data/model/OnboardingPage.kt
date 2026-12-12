@@ -1,4 +1,4 @@
-package com.example.uth_todo.data
+package com.example.uth_todo.data.model
 
 data class OnboardingPage(
     val title: String,

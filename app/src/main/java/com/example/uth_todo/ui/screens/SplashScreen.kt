@@ -96,19 +96,13 @@ fun SplashScreen(
             }
         }
 
-        // Loading và phiên bản
+        // Phiên bản
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(bottom = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-
-            // Thanh Loading
-//            SplashLoadingIndicator()
-
-            Spacer(modifier = Modifier.height(12.dp))
-
             Text(
                 text = "Phiên bản 1.0",
                 color = Color.White,
@@ -119,22 +113,3 @@ fun SplashScreen(
         }
     }
 }
-
-//// Thanh Loading chạy liên tục
-//@Preview
-//@Composable
-//fun SplashLoadingIndicator() {
-//    var loading by remember { mutableStateOf(false) }
-//
-//    Button(onClick = { loading = true }, enabled = !loading) {
-//        Text("Start loading")
-//    }
-//
-//    if (!loading) return
-//
-//    LinearProgressIndicator(
-//        modifier = Modifier.fillMaxWidth(),
-//        color = MaterialTheme.colorScheme.secondary,
-//        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-//    )
-//}

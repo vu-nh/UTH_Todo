@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.uth_todo.R
-import com.example.uth_todo.data.onboardingPages
+import com.example.uth_todo.data.model.onboardingPages
 import com.example.uth_todo.ui.components.onboarding.CategoryIllustration
 import com.example.uth_todo.ui.components.onboarding.ChecklistIllustration
 import com.example.uth_todo.ui.components.onboarding.ReminderIllustration

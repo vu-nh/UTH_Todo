@@ -16,122 +16,75 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.uth_todo.R
 import com.example.uth_todo.config.ApiConfig
-import com.example.uth_todo.data.studyCategory
-import com.example.uth_todo.data.lifeCategory
-import com.example.uth_todo.data.remote.model.toTask
-import com.example.uth_todo.ui.viewmodel.TaskViewModel
+import com.example.uth_todo.data.model.lifeCategory
+import com.example.uth_todo.data.model.studyCategory
 import com.example.uth_todo.ui.components.home.*
 import com.example.uth_todo.ui.theme.BeVietnamProFontFamily
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
-import com.example.uth_todo.R
-
-// Lấy ngày hiện tại theo múi giờ Việt Nam
-private fun getTodayDate(): String {
-    return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        .apply {
-            timeZone = TimeZone.getTimeZone("Asia/Ho_Chi_Minh")
-        }
-        .format(Date())
-}
-
-// Chuẩn hóa ngày API về định dạng yyyy-MM-dd
-private fun normalizeApiDate(value: String): String? {
-    val date = value.trim()
-
-    // Trường hợp yyyy-MM-dd hoặc yyyy-MM-ddTHH:mm:ss
-    if (date.matches(Regex("^\\d{4}-\\d{2}-\\d{2}.*"))) {
-        return date.take(10)
-    }
-
-    // Hỗ trợ thêm định dạng dd/MM/yyyy và dd-MM-yyyy
-    val formats = listOf("dd/MM/yyyy", "dd-MM-yyyy")
-
-    for (pattern in formats) {
-        try {
-            val parser = SimpleDateFormat(pattern, Locale.getDefault()).apply {
-                isLenient = false
-                timeZone = TimeZone.getTimeZone("Asia/Ho_Chi_Minh")
-            }
-
-            val parsedDate = parser.parse(date) ?: continue
-
-            return SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-                .apply {
-                    timeZone = TimeZone.getTimeZone("Asia/Ho_Chi_Minh")
-                }
-                .format(parsedDate)
-
-        } catch (_: Exception) {
-            // Thử định dạng tiếp theo
-        }
-    }
-
-    return null
-}
+import com.example.uth_todo.ui.viewmodel.TaskViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
 @Composable
 fun HomeScreen(
+    taskViewModel: TaskViewModel = viewModel(),
+    onNavigateToTaskList: (String?) -> Unit = {},
+    onNavigateToTaskDetail: (Int) -> Unit = {},
+    onNavigateToAddTask: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {}
 ) {
-    val taskViewModel: TaskViewModel = viewModel()
-
-    val apiTasks by taskViewModel.tasks.collectAsState()
-    val isLoading by taskViewModel.isLoading.collectAsState()
-    val errorMessage by taskViewModel.errorMessage.collectAsState()
-
+    val uiState by taskViewModel.uiState.collectAsState()
     val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
 
-    // Gọi API khi mở Home
-    LaunchedEffect(Unit) {
+    // Thông tin người dùng hiện tại từ Firebase (nếu đã đăng nhập Google)
+    val currentUser = remember(isPreview) {
         if (!isPreview) {
-            taskViewModel.loadTasks(ApiConfig.MOCK_API_TOKEN)
+            try {
+                Firebase.auth.currentUser
+            } catch (_: Exception) {
+                null
+            }
+        } else {
+            null
         }
     }
 
-    // Ngày hiện tại
-    val todayDate = getTodayDate()
+    val displayName = currentUser?.displayName?.trim().orEmpty()
+    val userEmail = currentUser?.email?.trim().orEmpty()
+    val firstName = displayName.split(" ").lastOrNull().orEmpty()
+    val greetingText = if (firstName.isNotEmpty()) "Chào $firstName!" else "Chào bạn!"
+    val userInitial = when {
+        displayName.isNotEmpty() -> displayName.first().uppercase()
+        userEmail.isNotEmpty() -> userEmail.first().uppercase()
+        else -> "K"
+    }
 
-    // Toàn bộ công việc
-    val allTasks = apiTasks.map { it.toTask() }
-
-    // Chuẩn hóa ngày API rồi lọc công việc hôm nay
-    val todayApiTasks = apiTasks
-        .filter { normalizeApiDate(it.date) == todayDate }
-        .sortedBy { it.time }
-
-    val todayTasks = todayApiTasks.map { it.toTask() }
-
-    // Tính tiến độ hôm nay
-    val completedTasks = todayApiTasks.count { it.done }
-    val totalTasks = todayApiTasks.size
-
-    var selectedItem by remember {
-        mutableStateOf("Trang chủ")
+    // Gọi ViewModel tải dữ liệu khi mở Home lần đầu
+    LaunchedEffect(Unit) {
+        if (!isPreview) {
+            taskViewModel.loadTasksIfNeeded(ApiConfig.MOCK_API_TOKEN)
+        }
     }
 
     Scaffold(
         bottomBar = {
             BottomNavigationBar(
-                selectedItem = selectedItem,
-                onItemSelected = {
-                    selectedItem = it
-
-                    if (it == "Cài đặt") {
-                        onNavigateToProfile()
+                selectedItem = "Trang chủ",
+                onItemSelected = { item ->
+                    when (item) {
+                        "Danh sách" -> onNavigateToTaskList(null)
+                        "Thông báo" -> onNavigateToNotifications()
+                        "Cài đặt" -> onNavigateToProfile()
                     }
                 },
-                onAddClick = {
-                    // Xử lý thêm công việc sau
-                }
+                onAddClick = onNavigateToAddTask
             )
         },
         containerColor = Color(0xFFF7F8FC)
@@ -148,16 +101,19 @@ fun HomeScreen(
                     vertical = 16.dp
                 )
         ) {
-
-            // Header: tự động hiển thị ngày hiện tại
-            HomeHeader()
+            HomeHeader(
+                userInitial = userInitial,
+                greetingText = greetingText,
+                hasNotificationDot = uiState.hasPendingNotifications,
+                onAvatarClick = onNavigateToProfile,
+                onNotificationClick = onNavigateToNotifications
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Tiến độ hôm nay
             ProgressCard(
-                completedTasks = completedTasks,
-                totalTasks = totalTasks
+                completedTasks = uiState.todayCompletedCount,
+                totalTasks = uiState.todayTotalCount
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -166,34 +122,29 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Học tập
                 CategoryCard(
                     modifier = Modifier.weight(1f),
                     categoryName = studyCategory.name,
-                    remainingTasks = allTasks.count {
-                        it.category.id == studyCategory.id && !it.isCompleted
-                    },
+                    remainingTasks = uiState.studyRemainingCount,
                     iconPainter = painterResource(id = R.drawable.home_icon1),
                     backgroundColor = Color(0xFFFFFFFF),
-                    iconBackgroundColor = Color(0xFFE6EDFF)
+                    iconBackgroundColor = Color(0xFFE6EDFF),
+                    onClick = { onNavigateToTaskList(studyCategory.name) }
                 )
 
-                // Cuộc sống
                 CategoryCard(
                     modifier = Modifier.weight(1f),
                     categoryName = lifeCategory.name,
-                    remainingTasks = allTasks.count {
-                        it.category.id == lifeCategory.id && !it.isCompleted
-                    },
+                    remainingTasks = uiState.lifeRemainingCount,
                     iconPainter = painterResource(id = R.drawable.home_icon2),
                     backgroundColor = Color(0xFFFFFFFF),
-                    iconBackgroundColor = Color(0xFFFFEBD9)
+                    iconBackgroundColor = Color(0xFFFFEBD9),
+                    onClick = { onNavigateToTaskList(lifeCategory.name) }
                 )
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Danh sách công việc hôm nay (Đã có "Xem tất cả" chuẩn Figma)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -214,15 +165,14 @@ fun HomeScreen(
                     fontWeight = FontWeight.W500,
                     color = Color(0xFF2F5BEA),
                     modifier = Modifier.clickable {
-                        // Thêm hành động bấm xem tất cả ở đây
+                        onNavigateToTaskList(null)
                     }
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Đang tải dữ liệu
-            if (isLoading && todayTasks.isEmpty()) {
+            if (uiState.isLoading && uiState.todayTasks.isEmpty()) {
                 Text(
                     text = "Đang tải công việc...",
                     color = Color.Gray,
@@ -231,10 +181,10 @@ fun HomeScreen(
                 )
             }
 
-            // Hiển thị lỗi và thử tải lại
-            if (errorMessage != null) {
+            val errorMsg = uiState.errorMessage
+            if (errorMsg != null) {
                 Text(
-                    text = errorMessage ?: "Đã xảy ra lỗi",
+                    text = errorMsg,
                     color = Color(0xFFDC2626),
                     fontSize = 13.sp,
                     fontFamily = BeVietnamProFontFamily
@@ -248,19 +198,12 @@ fun HomeScreen(
                     fontFamily = BeVietnamProFontFamily,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.clickable {
-                        taskViewModel.loadTasks(
-                            ApiConfig.MOCK_API_TOKEN
-                        )
+                        taskViewModel.loadTasks(ApiConfig.MOCK_API_TOKEN)
                     }
                 )
             }
 
-            // Chưa có công việc hôm nay
-            if (
-                !isLoading &&
-                errorMessage == null &&
-                todayTasks.isEmpty()
-            ) {
+            if (!uiState.isLoading && errorMsg == null && uiState.todayTasks.isEmpty()) {
                 Text(
                     text = "Hôm nay chưa có việc nào. Bấm + để thêm nhé.",
                     color = Color(0xFF9CA3AF),
@@ -269,15 +212,14 @@ fun HomeScreen(
                 )
             }
 
-            // Danh sách công việc
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                todayTasks.forEach { task ->
+                uiState.todayTasks.forEach { task ->
                     TaskItem(
                         task = task,
                         onToggle = {
-                            taskViewModel.updateTask(
+                            taskViewModel.updateTaskDone(
                                 token = ApiConfig.MOCK_API_TOKEN,
                                 id = task.id,
                                 done = !task.isCompleted,
@@ -291,6 +233,9 @@ fun HomeScreen(
                                     }
                                 }
                             )
+                        },
+                        onItemClick = {
+                            onNavigateToTaskDetail(task.id)
                         }
                     )
                 }

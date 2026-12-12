@@ -16,55 +16,125 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.uth_todo.data.Task
-import com.example.uth_todo.data.TaskPriority
-import com.example.uth_todo.data.lifeCategory
-import com.example.uth_todo.data.studyCategory
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.uth_todo.config.ApiConfig
+import com.example.uth_todo.data.model.Task
+import com.example.uth_todo.data.model.TaskPriority
+import com.example.uth_todo.data.model.lifeCategory
+import com.example.uth_todo.data.model.studyCategory
 import com.example.uth_todo.ui.components.home.BottomNavigationBar
 import com.example.uth_todo.ui.theme.BeVietnamProFontFamily
+import com.example.uth_todo.ui.viewmodel.TaskViewModel
+import com.example.uth_todo.utils.DateUtils
 
 @Composable
 fun TaskListScreen(
-    tasks: List<Task> = sampleTasks,
+    taskViewModel: TaskViewModel = viewModel(),
+    initialCategoryFilter: String = "Tất cả",
     onNavigateToHome: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
+    onAddClick: () -> Unit = {},
+    onTaskClick: (Int) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val isPreview = LocalInspectionMode.current
+    val uiState by taskViewModel.uiState.collectAsState()
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategoryFilter by remember(initialCategoryFilter) {
+        mutableStateOf(
+            if (initialCategoryFilter in listOf("Tất cả", "Học tập", "Cuộc sống")) {
+                initialCategoryFilter
+            } else {
+                "Tất cả"
+            }
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        if (!isPreview) {
+            taskViewModel.loadTasksIfNeeded(ApiConfig.MOCK_API_TOKEN)
+        }
+    }
+
+    val sourceTasks = if (isPreview) sampleTasks else uiState.allTasks
+    val (pendingTasks, completedTasks) = remember(sourceTasks, searchQuery, selectedCategoryFilter) {
+        taskViewModel.filterTasks(
+            tasks = sourceTasks,
+            query = searchQuery,
+            categoryFilter = selectedCategoryFilter
+        )
+    }
+
+    TaskListContent(
+        pendingTasks = pendingTasks,
+        completedTasks = completedTasks,
+        searchQuery = searchQuery,
+        selectedCategoryFilter = selectedCategoryFilter,
+        isLoading = uiState.isLoading,
+        errorMessage = uiState.errorMessage,
+        hasAnyTasks = sourceTasks.isNotEmpty(),
+        onSearchQueryChange = { searchQuery = it },
+        onCategoryFilterChange = { selectedCategoryFilter = it },
+        onRetry = { taskViewModel.loadTasks(ApiConfig.MOCK_API_TOKEN) },
+        onNavigateToHome = onNavigateToHome,
+        onNavigateToNotifications = onNavigateToNotifications,
+        onNavigateToProfile = onNavigateToProfile,
+        onAddClick = onAddClick,
+        onTaskClick = { task -> onTaskClick(task.id) },
+        onToggleTask = { task ->
+            taskViewModel.updateTaskDone(
+                token = ApiConfig.MOCK_API_TOKEN,
+                id = task.id,
+                done = !task.isCompleted,
+                onSuccess = {
+                    if (!task.isCompleted) {
+                        Toast.makeText(context, "Tuyệt, đã xong một việc!", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+    )
+}
+
+@Composable
+private fun TaskListContent(
+    pendingTasks: List<Task>,
+    completedTasks: List<Task>,
+    searchQuery: String = "",
+    selectedCategoryFilter: String = "Tất cả",
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
+    hasAnyTasks: Boolean = true,
+    onSearchQueryChange: (String) -> Unit = {},
+    onCategoryFilterChange: (String) -> Unit = {},
+    onRetry: () -> Unit = {},
+    onNavigateToHome: () -> Unit = {},
+    onNavigateToNotifications: () -> Unit = {},
+    onNavigateToProfile: () -> Unit = {},
+    onAddClick: () -> Unit = {},
     onTaskClick: (Task) -> Unit = {},
     onToggleTask: (Task) -> Unit = {}
 ) {
-    val context = LocalContext.current
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedCategoryFilter by remember { mutableStateOf("Tất cả") }
-
-    // Lọc công việc theo ô tìm kiếm & chip danh mục
-    val filteredTasks = tasks.filter { task ->
-        val matchesSearch = task.title.contains(searchQuery, ignoreCase = true)
-        val matchesCategory = when (selectedCategoryFilter) {
-            "Học tập" -> task.category.id == studyCategory.id || task.category.name == "Học tập"
-            "Cuộc sống" -> task.category.id == lifeCategory.id || task.category.name == "Cuộc sống"
-            else -> true
-        }
-        matchesSearch && matchesCategory
-    }
-
-    val pendingTasks = filteredTasks.filter { !it.isCompleted }
-    val completedTasks = filteredTasks.filter { it.isCompleted }
-
     Scaffold(
         bottomBar = {
             BottomNavigationBar(
                 selectedItem = "Danh sách",
                 onItemSelected = { item ->
-                    if (item == "Trang chủ") onNavigateToHome()
-                    if (item == "Cài đặt") onNavigateToProfile()
+                    when (item) {
+                        "Trang chủ" -> onNavigateToHome()
+                        "Thông báo" -> onNavigateToNotifications()
+                        "Cài đặt" -> onNavigateToProfile()
+                    }
                 },
-                onAddClick = {
-                    Toast.makeText(context, "Thêm công việc mới", Toast.LENGTH_SHORT).show()
-                }
+                onAddClick = onAddClick
             )
         },
         containerColor = Color(0xFFF7F8FC)
@@ -76,7 +146,6 @@ fun TaskListScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 16.dp)
         ) {
-            // Header: Danh sách & Số việc chưa xong
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -86,7 +155,7 @@ fun TaskListScreen(
                     text = "Danh sách",
                     fontSize = 28.sp,
                     fontFamily = BeVietnamProFontFamily,
-                    fontWeight = FontWeight.W700, // 28 / normal · 700
+                    fontWeight = FontWeight.W700,
                     color = Color(0xFF1F2937)
                 )
 
@@ -94,22 +163,19 @@ fun TaskListScreen(
                     text = "${pendingTasks.size} việc chưa xong",
                     fontSize = 14.sp,
                     fontFamily = BeVietnamProFontFamily,
-                    fontWeight = FontWeight.W400, // 14 / normal · 400
+                    fontWeight = FontWeight.W400,
                     color = Color(0xFF6B7280)
                 )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Thanh tìm kiếm
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = onSearchQueryChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEFEFF4)),
+                    .clip(RoundedCornerShape(14.dp)),
                 placeholder = {
                     Text(
                         text = "Tìm công việc",
@@ -121,12 +187,18 @@ fun TaskListScreen(
                 leadingIcon = {
                     Text(text = "🔍", fontSize = 14.sp)
                 },
-                singleLine = true
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color(0xFFEFEFF4),
+                    unfocusedContainerColor = Color(0xFFEFEFF4),
+                    focusedBorderColor = Color(0xFF2F5BEA),
+                    unfocusedBorderColor = Color.Transparent
+                )
             )
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Bộ lọc danh mục (Tất cả, Học tập, Cuộc sống)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -141,14 +213,14 @@ fun TaskListScreen(
                                 color = Color(0xFFE5E7EB),
                                 shape = RoundedCornerShape(20.dp)
                             )
-                            .clickable { selectedCategoryFilter = category }
+                            .clickable { onCategoryFilterChange(category) }
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         Text(
                             text = category,
                             fontSize = 14.sp,
                             fontFamily = BeVietnamProFontFamily,
-                            fontWeight = FontWeight.W600, // 14 / normal · 600
+                            fontWeight = FontWeight.W600,
                             color = if (isSelected) Color.White else Color(0xFF1F2937)
                         )
                     }
@@ -157,13 +229,65 @@ fun TaskListScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Nhóm CẦN LÀM
+            if (isLoading && !hasAnyTasks) {
+                Text(
+                    text = "Đang tải công việc...",
+                    fontSize = 14.sp,
+                    fontFamily = BeVietnamProFontFamily,
+                    color = Color(0xFF6B7280)
+                )
+            }
+
+            if (errorMessage != null) {
+                Text(
+                    text = errorMessage,
+                    color = Color(0xFFDC2626),
+                    fontSize = 13.sp,
+                    fontFamily = BeVietnamProFontFamily
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Thử lại",
+                    color = Color(0xFF2F5BEA),
+                    fontFamily = BeVietnamProFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clickable { onRetry() }
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            if (!isLoading && errorMessage == null && pendingTasks.isEmpty() && completedTasks.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "Không tìm thấy công việc phù hợp" else "Chưa có công việc nào",
+                        fontSize = 15.sp,
+                        fontFamily = BeVietnamProFontFamily,
+                        fontWeight = FontWeight.W600,
+                        color = Color(0xFF1F2937)
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Bấm nút + phía dưới để tạo công việc mới nhé.",
+                        fontSize = 13.sp,
+                        fontFamily = BeVietnamProFontFamily,
+                        color = Color(0xFF9CA3AF)
+                    )
+                }
+            }
+
             if (pendingTasks.isNotEmpty()) {
                 Text(
                     text = "CẦN LÀM",
                     fontSize = 13.sp,
                     fontFamily = BeVietnamProFontFamily,
-                    fontWeight = FontWeight.W600, // 13 / normal · 600
+                    fontWeight = FontWeight.W600,
                     color = Color(0xFF6B7280)
                 )
 
@@ -182,13 +306,12 @@ fun TaskListScreen(
                 Spacer(modifier = Modifier.height(24.dp))
             }
 
-            // Nhóm ĐÃ XONG
             if (completedTasks.isNotEmpty()) {
                 Text(
                     text = "ĐÃ XONG",
                     fontSize = 13.sp,
                     fontFamily = BeVietnamProFontFamily,
-                    fontWeight = FontWeight.W600, // 13 / normal · 600
+                    fontWeight = FontWeight.W600,
                     color = Color(0xFF6B7280)
                 )
 
@@ -204,6 +327,8 @@ fun TaskListScreen(
                     }
                 }
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
@@ -215,6 +340,11 @@ private fun TaskListCard(
     onClick: () -> Unit
 ) {
     val isStudy = task.category.name == "Học tập"
+    val formattedTime = if (task.date.isNotBlank()) {
+        DateUtils.formatDisplayDateTime(task.date, task.time)
+    } else {
+        task.time
+    }
 
     Row(
         modifier = Modifier
@@ -225,7 +355,6 @@ private fun TaskListCard(
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Checkbox
         Box(
             modifier = Modifier
                 .size(22.dp)
@@ -247,7 +376,6 @@ private fun TaskListCard(
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            // Tiêu đề: 15 / normal · 500
             Text(
                 text = task.title,
                 fontSize = 15.sp,
@@ -261,7 +389,6 @@ private fun TaskListCard(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    // Chip danh mục: 12 / normal · 600
                     Text(
                         text = task.category.name,
                         modifier = Modifier
@@ -276,9 +403,8 @@ private fun TaskListCard(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    // Thời gian: 12 / normal · 400
                     Text(
-                        text = task.time,
+                        text = formattedTime,
                         color = Color(0xFF9CA3AF),
                         fontSize = 12.sp,
                         fontFamily = BeVietnamProFontFamily,
@@ -288,7 +414,6 @@ private fun TaskListCard(
             }
         }
 
-        // Tag "Gấp": 11 / normal · 600 (nếu ưu tiên HIGH)
         if (task.priority == TaskPriority.HIGH && !task.isCompleted) {
             Box(
                 modifier = Modifier
@@ -308,7 +433,6 @@ private fun TaskListCard(
     }
 }
 
-// Dữ liệu mẫu khớp thiết kế
 private val sampleTasks = listOf(
     Task(1, "Ôn chương 3 – Cấu trúc dữ liệu", studyCategory, "Hôm nay, 14:00", false, TaskPriority.MEDIUM),
     Task(2, "Đi chợ mua đồ cho tuần", lifeCategory, "Hôm nay, 17:30", false, TaskPriority.LOW),
@@ -321,5 +445,8 @@ private val sampleTasks = listOf(
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 fun TaskListScreenPreview() {
-    TaskListScreen()
+    TaskListContent(
+        pendingTasks = sampleTasks.filter { !it.isCompleted },
+        completedTasks = sampleTasks.filter { it.isCompleted }
+    )
 }
